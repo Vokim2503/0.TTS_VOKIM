@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="NarrationStudio — 전문 나레이션 제작 도구. Supertonic 기반 로컬 온디바이스 감정 표현 TTS." />
+  <title>🎙️ NarrationStudio (Supertonic)</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Pretendard:wght@300;400;500;600;700&family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css?v=1.7" />
+</head>
+
+<body>
+
+  <!-- 헤더 -->
+  <header class="app-header">
+    <div class="logo">
+      <span class="logo-icon" data-icon="mic"></span>
+      <span class="logo-text">NarrationStudio</span>
+      <span class="logo-badge">BETA</span>
+    </div>
+    <!-- 헤더 우측 영역: 새로 기획할 수 있는 재시작 버튼과 서버 상태 배지, 완전 종료 버튼을 배치합니다 -->
+    <div class="header-right">
+      <!-- 새로 작업을 다시 시작할 때 전체 상태를 초기화해 주는 버튼입니다 -->
+      <button class="btn-restart" id="btnRestart" title="작업 재시작">
+        <i data-icon="restart"></i> 작업 재시작
+      </button>
+      <div class="server-status" id="serverStatus">
+        <span class="status-dot"></span>
+        <span class="status-text">서버 확인 중...</span>
+      </div>
+      <!-- 웹 화면에서 백엔드 서버를 즉시 종료시킬 수 있는 신규 버튼입니다 -->
+      <button class="btn-shutdown" id="btnShutdown" title="서버 종료">
+        <i data-icon="shutdown"></i> 서버 종료
+      </button>
+    </div>
+  </header>
+
+  <!-- 메인: 왼쪽(텍스트+재생컨트롤+다운로드) / 오른쪽(목소리+설정) -->
+  <main class="app-main">
+
+    <!-- ───────── 왼쪽 컬럼 ───────── -->
+    <div class="col col-left">
+
+      <!-- 📝 텍스트 입력 -->
+      <div class="module" id="module-input">
+        <div class="module-header">
+          <h2 class="module-title"><span class="module-icon" data-icon="edit"></span> 텍스트 입력</h2>
+          <div class="module-actions">
+            <button class="btn-ghost btn-sm" id="btnClear"><i data-icon="trash"></i> 지우기</button>
+            <button class="btn-ghost btn-sm" id="btnLoadFile"><i data-icon="folder"></i> 불러오기</button>
+            <input type="file" id="fileInput" accept=".txt" style="display:none" />
+          </div>
+        </div>
+        <div class="module-body">
+          <!-- 감정 효과음 태그 단축키 툴바 -->
+          <div class="emotion-toolbar">
+            <span class="toolbar-label">✨ 감정/효과음 삽입:</span>
+            <button class="btn-tag" data-tag="<laugh>"><i data-icon="laugh"></i> 웃음 (&lt;laugh&gt;)</button>
+            <button class="btn-tag" data-tag="<breath>"><i data-icon="breath"></i> 호흡 (&lt;breath&gt;)</button>
+            <button class="btn-tag" data-tag="<sigh>"><i data-icon="sigh"></i> 한숨 (&lt;sigh&gt;)</button>
+          </div>
+          <textarea id="textInput" class="text-area"
+            placeholder="여기에 나레이션할 텍스트를 입력하거나 붙여넣으세요.
+긴 글(책, 기사, 대본 등)도 처리됩니다.
+
+예시:
+안녕하세요. 오늘은 인공지능 음성 합성 기술에 대해 알아보겠습니다.
+이 기술은 텍스트를 자연스러운 음성으로 변환해줍니다."></textarea>
+          <div class="text-stats">
+            <span id="charCount">0</span> 글자
+          </div>
+        </div>
+      </div>
+
+      <!-- ▶️ 재생 컨트롤 -->
+      <div class="module" id="module-player">
+        <div class="module-header">
+          <h2 class="module-title"><span class="module-icon" data-icon="play"></span> 재생 컨트롤</h2>
+        </div>
+        <div class="module-body player-body">
+
+          <!--
+            ══════════════════════════════════════
+            통합 작업 상태 바 (Job Status Bar)
+            상태 클래스: job-status--idle
+                         job-status--loading   (TTS 변환 중 — shimmer)
+                         job-status--playing   (재생 중 — 실시간 진행)
+                         job-status--paused    (일시정지)
+                         job-status--done      (완료)
+            JS가 className을 바꿔 자동으로 스타일 전환됩니다.
+            ══════════════════════════════════════
+          -->
+          <!-- 🎙️ 녹음 작업 진행률 프로그레스 바 (전체 대본 합성 진행률 표시) -->
+          <div class="record-progress" id="recordProgress" style="display:none">
+            <div class="record-progress-header">
+              <span class="record-progress-label">🎙️ 녹음 작업 중...</span>
+              <span class="record-progress-percent" id="recordProgressPercent">0%</span>
+            </div>
+            <div class="record-progress-track">
+              <div class="record-progress-fill" id="recordProgressFill"></div>
+            </div>
+          </div>
+
+          <div class="job-status job-status--idle" id="jobStatus">
+
+            <!-- 상단 행: 상태 도트 + 레이블 (왼쪽) / 재생 시간 (오른쪽) -->
+            <div class="job-status-header">
+              <div class="job-status-info">
+                <span class="job-dot" id="jobDot"></span>
+                <span class="job-label" id="jobLabel">대기 중</span>
+              </div>
+              <span class="job-time" id="jobTime"></span>
+            </div>
+
+            <!-- 진행 바 트랙 -->
+            <div class="job-bar-track">
+              <div class="job-bar-fill" id="jobBarFill"></div>
+            </div>
+
+            <!-- 하단: 현재 처리 중인 텍스트 미리보기 -->
+            <p class="job-text" id="jobText">텍스트를 입력하고 시작 버튼을 누르세요</p>
+          </div>
+
+          <!-- 재생 버튼들: 사용자가 명확하게 작업을 분할 통제할 수 있도록 시작/중지(완전중단 및 캐시삭제)/정지(잠시멈춤)/재시작 4버튼 구조로 분화하여 개편하였습니다. -->
+          <div class="player-controls">
+            <button class="btn-play" id="btnStart" title="낭독 시작 또는 일시정지 후 재개">
+              <i data-icon="play"></i><span class="btn-text">시작</span>
+            </button>
+            <button class="btn-control" id="btnStop" title="진행상태 중지 및 리셋 (정지·리셋)" disabled>
+              <i data-icon="stop"></i><span class="btn-text">정지·리셋</span>
+            </button>
+            <button class="btn-control" id="btnPause" title="낭독 잠시 정지 (일시정지)" disabled>
+              <i data-icon="pause"></i><span class="btn-text">정지</span>
+            </button>
+          </div>
+
+          <audio id="audioPlayer" style="display:none"></audio>
+        </div>
+      </div>
+
+      <!-- 💾 다운로드 -->
+      <div class="module" id="module-download">
+        <div class="module-header">
+          <h2 class="module-title"><span class="module-icon" data-icon="download"></span> 다운로드</h2>
+        </div>
+        <div class="module-body download-body">
+          <!-- 다운로드 버튼 중 현재 다운로드 버튼 1개만 남기고 정리했습니다 -->
+          <button class="btn-download" id="btnDownloadCurrent"><i data-icon="download"></i> WAV 다운로드</button>
+          <div class="download-status" id="downloadStatus" style="display:none">
+            <div class="spinner"></div>
+            <span id="downloadStatusText">변환 중...</span>
+          </div>
+        </div>
+      </div>
+
+    </div><!-- /col-left -->
+
+
+    <!-- ───────── 오른쪽 컬럼 ───────── -->
+    <div class="col col-right">
+
+      <!-- 🎤 목소리 선택 -->
+      <div class="module" id="module-voices">
+        <div class="module-header">
+          <h2 class="module-title"><span class="module-icon" data-icon="voice"></span> 목소리 선택</h2>
+        </div>
+        <div class="module-body voice-body">
+          <select id="voiceSelect" class="voice-select">
+            <option value="">목소리 불러오는 중...</option>
+          </select>
+          <div class="voice-desc-box" id="voiceDescBox">
+            목소리를 선택하면 설명이 표시됩니다.
+          </div>
+        </div>
+      </div>
+
+      <!-- ⚙️ 재생 설정 -->
+      <div class="module" id="module-settings">
+        <div class="module-header">
+          <h2 class="module-title"><span class="module-icon" data-icon="settings"></span> 재생 설정</h2>
+          <div class="module-actions">
+            <button class="btn-ghost btn-sm" id="btnResetSettings"><i data-icon="restart"></i> 초기화</button>
+          </div>
+        </div>
+        <div class="module-body settings-body">
+
+          <!-- 나레이션 스타일 프리셋 선택 영역: 성우 음성의 감정과 호흡 리듬을 제어합니다 -->
+          <div class="setting-group style-group">
+            <div class="setting-header">
+              <span class="setting-icon" data-icon="style"></span>
+              <span class="setting-name">나레이션 스타일</span>
+            </div>
+            <select id="styleSelect" class="style-select">
+              <option value="default">🎙️ 기본 낭독 (표준 호흡)</option>
+              <option value="documentary">🎬 다큐멘터리 (차분하고 중후한 호흡)</option>
+              <option value="news">📰 뉴스 / 브리핑 (또렷하고 신속한 호흡)</option>
+              <option value="lively">✨ 생기발랄 (활기차고 빠른 호흡)</option>
+            </select>
+            <!-- 선택한 나레이션 스타일에 대한 친절한 설명이 표시되는 박스입니다 -->
+            <div class="style-desc-box" id="styleDescBox">
+              기본 속도와 자연스러운 일반적인 호흡으로 텍스트를 읽습니다.
+            </div>
+          </div>
+
+          <div class="settings-divider"></div>
+
+          <!-- 속도 -->
+          <div class="setting-group">
+            <div class="setting-header">
+              <span class="setting-icon" data-icon="speed"></span>
+              <span class="setting-name">재생 속도</span>
+              <span class="setting-badge" id="rateDisplay">1.0×</span>
+            </div>
+            <input type="range" id="rateSlider" class="slider"
+                   min="-50" max="100" value="0" step="5" />
+          </div>
+
+          <div class="settings-divider"></div>
+
+          <!-- 음정 -->
+          <div class="setting-group">
+            <div class="setting-header">
+              <span class="setting-icon" data-icon="pitch"></span>
+              <span class="setting-name">음정 보정</span>
+              <span class="setting-badge" id="pitchDisplay">±0%</span>
+            </div>
+            <input type="range" id="pitchSlider" class="slider"
+                   min="-20" max="20" value="0" step="1" />
+          </div>
+
+          <div class="settings-divider"></div>
+
+          <!-- 음성 울림 (신규 추가) -->
+          <div class="setting-group" id="reverbGroup">
+            <div class="setting-header">
+              <span class="setting-icon" data-icon="reverb"></span>
+              <span class="setting-name">음성 울림 (잔향)</span>
+              <span class="setting-badge" id="reverbDisplay">0%</span>
+            </div>
+            <input type="range" id="reverbSlider" class="slider"
+                   min="0" max="100" value="0" step="5" />
+          </div>
+
+          <div class="settings-divider"></div>
+
+          <!-- 기본 무음 시간 (신규 추가) -->
+          <!-- 기존 기본 무음 시간 슬라이더 -->
+          <div class="setting-group" id="silenceBaseGroup">
+            <div class="setting-header">
+              <span class="setting-icon" data-icon="time"></span>
+              <span class="setting-name">기본 무음 시간</span>
+              <span class="setting-badge" id="silenceBaseDisplay">0.23초</span>
+            </div>
+            <input type="range" id="silenceBaseSlider" class="slider"
+                   min="0.0" max="2.0" value="0.23" step="0.01" />
+          </div>
+          <!-- 새 무음 구간 컨트롤 바 -->
+          <div class="setting-group" id="silenceBarGroup">
+            <div class="setting-header">
+              <span class="setting-icon" data-icon="add"></span>
+              <span class="setting-name">무음 구간 조절</span>
+              <span class="setting-badge" id="silenceBarDisplay">0.23초 (기본) + 0.05초(구두점)</span>
+            </div>
+            <input type="range" id="silenceBarSlider" class="slider"
+                   min="0.0" max="3.0" value="0.23" step="0.01" />
+          </div>
+
+          <div class="settings-divider"></div>
+
+          <!-- 구두점 가산 시간 (신규 추가) -->
+          <div class="setting-group" id="silencePuncGroup">
+            <div class="setting-header">
+              <span class="setting-icon" data-icon="add"></span>
+              <span class="setting-name">부호당 가산 시간</span>
+              <span class="setting-badge" id="silencePuncDisplay">0.05초</span>
+            </div>
+            <input type="range" id="silencePuncSlider" class="slider"
+                   min="0.0" max="0.5" value="0.05" step="0.01" />
+          </div>
+
+          <div class="settings-divider"></div>
+
+          <!-- 볼륨 (Supertonic 온디바이스 미지원으로 비활성화) -->
+          <div class="setting-group disabled-setting" title="Supertonic 로컬 합성에서는 지원되지 않습니다.">
+            <div class="setting-header">
+              <span class="setting-icon" data-icon="volume"></span>
+              <span class="setting-name">볼륨 (미지원)</span>
+              <span class="setting-badge" id="volDisplay">-</span>
+            </div>
+            <input type="range" id="volSlider" class="slider"
+                   min="-50" max="50" value="0" step="5" disabled />
+          </div>
+
+          <div class="settings-divider"></div>
+
+          <!-- 최대 글자 -->
+          <div class="setting-group">
+            <div class="setting-header">
+              <span class="setting-icon" data-icon="scissors"></span>
+              <span class="setting-name">최대 글자 수</span>
+              <span class="setting-badge" id="chunkDisplay">5000자</span>
+            </div>
+            <input type="range" id="chunkSlider" class="slider"
+                   min="1000" max="5000" value="5000" step="500" />
+          </div>
+
+        </div>
+      </div>
+
+    </div><!-- /col-right -->
+
+  </main>
+
+  <div class="toast-container" id="toastContainer"></div>
+  <script src="icons.js?v=1.7"></script>
+  <script src="app.js?v=1.7"></script>
+</body>
+</html>
